@@ -1,0 +1,9 @@
+include LICENSE README.md CHANGELOG.md CONTRIBUTING.md
+include docs/ARCHITECTURE.md docs/INSTALL.md docs/MANUAL.md docs/SNAPSHOTS.md
+recursive-include scripts *.py
+recursive-include packaging *.in
+include dist/inspectdir.py
+recursive-include tests *.py
+include .gitattributes
+prune .development
+global-exclude AGENTS.md AGENTS.override.md

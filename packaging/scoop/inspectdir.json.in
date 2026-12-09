@@ -1,0 +1,13 @@
+{
+    "version": "@VERSION@",
+    "description": "Inspect, catalogue and compare directory contents",
+    "homepage": "https://github.com/Marzogh/inspectdir",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "@WINDOWS_X64_URL@",
+            "hash": "@WINDOWS_X64_SHA256@"
+        }
+    },
+    "bin": "inspectdir.exe"
+}

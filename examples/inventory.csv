@@ -1,0 +1,8 @@
+path,kind,size_bytes,unique,allocated,modified
+documents,directory,630,630 B,4.1 kB,2026-12-09 00:11
+documents/manual.txt,file,630,630 B,4.1 kB,2026-12-09 00:11
+images,directory,40960,40.96 kB,40.96 kB,2026-12-09 00:11
+images/sample.bin,file,40960,40.96 kB,40.96 kB,2026-12-09 00:11
+source,directory,15,15 B,4.1 kB,2026-12-09 00:11
+source/main.py,file,15,15 B,4.1 kB,2026-12-09 00:11
+README.md,file,16,16 B,4.1 kB,2026-12-09 00:11

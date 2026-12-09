@@ -1,0 +1,22 @@
+# Template only. Populate from the real published source distribution.
+# Run brew update-python-resources and brew audit before publishing a tap.
+class Inspectdir < Formula
+  include Language::Python::Virtualenv
+
+  desc "Inspect, catalogue and compare directory contents"
+  homepage "https://github.com/Marzogh/inspectdir"
+  url "@SDIST_URL@"
+  sha256 "@SDIST_SHA256@"
+  license "MIT"
+  depends_on "python@3.13"
+
+  # Insert verified resource declarations with brew update-python-resources.
+  def install
+    virtualenv_install_with_resources
+  end
+
+  test do
+    assert_match "inspectdir", shell_output("#{bin}/inspectdir --version")
+    assert_match "directories", shell_output("#{bin}/inspectdir . -d 1 --plain")
+  end
+end

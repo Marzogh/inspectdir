@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+build/
+.venv/
+dist/*
+!dist/inspectdir.py
+release-check.log
+release/
+native-dist/
+*.spec
