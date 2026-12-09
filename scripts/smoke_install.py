@@ -20,6 +20,16 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = ROOT / "dist" / "inspectdir.py"
 
 
+def decode_output(data: bytes) -> str:
+    """Read UTF-8 or the ANSI code page used by an isolated Windows launcher."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        encoding = "mbcs" if os.name == "nt" else "utf-8"
+        text = data.decode(encoding, errors="backslashreplace")
+    return text.replace("\r\n", "\n")
+
+
 def run(command: list[str], environment: dict[str, str], cwd: Path) -> str:
     print(f"Running {subprocess.list2cmdline(command)}", flush=True)
     result = subprocess.run(
@@ -28,13 +38,12 @@ def run(command: list[str], environment: dict[str, str], cwd: Path) -> str:
         cwd=cwd,
         check=False,
         capture_output=True,
-        encoding="utf-8",
-        errors="replace",
     )
-    print(result.stdout, end="")
-    print(result.stderr, end="", file=sys.stderr)
+    stdout = decode_output(result.stdout)
+    print(stdout, end="")
+    print(decode_output(result.stderr), end="", file=sys.stderr)
     result.check_returncode()
-    return result.stdout
+    return stdout
 
 
 def smoke() -> None:
@@ -173,4 +182,7 @@ def smoke() -> None:
 
 
 if __name__ == "__main__":
+    # Preserve diagnostics when the runner's console cannot display a character.
+    sys.stdout.reconfigure(errors="backslashreplace")
+    sys.stderr.reconfigure(errors="backslashreplace")
     smoke()

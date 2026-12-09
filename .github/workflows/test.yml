@@ -33,18 +33,27 @@ jobs:
           python-version: '3.13'
       - run: python scripts/build_portable.py
       - run: python scripts/smoke_install.py
+      - name: Isolate pipx from runner defaults
+        shell: bash
+        run: |
+          printf 'PIPX_HOME=%s/pipx-home\nPIPX_BIN_DIR=%s/pipx-bin\nPIPX_MAN_DIR=%s/pipx-man\n' \
+            "$RUNNER_TEMP" "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - run: python -m pip install pipx
-      - run: python -m pipx install .
+      - name: Install with the Actions Python
+        shell: bash
+        run: python -m pipx install --python "$(python -c 'import sys; print(sys.executable)')" .
       - run: python -m pipx runpip inspectdir check
       - name: Run installed pipx command
         shell: bash
         run: |
           BIN=$(python -m pipx environment --value PIPX_BIN_DIR)
           if [ "$RUNNER_OS" = Windows ]; then
-            "$BIN/inspectdir.exe" --doctor
+            doctor=$("$BIN/inspectdir.exe" --doctor)
           else
-            "$BIN/inspectdir" --doctor
+            doctor=$("$BIN/inspectdir" --doctor)
           fi
+          printf '%s\n' "$doctor"
+          [[ "$doctor" == *"Installation owner: pipx"* ]]
       - run: python -m pipx uninstall inspectdir
   analysis:
     runs-on: ubuntu-latest
