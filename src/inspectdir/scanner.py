@@ -1,11 +1,14 @@
 """Read-only traversal and platform-aware filesystem metadata."""
+
 from __future__ import annotations
 
 import fnmatch
 import hashlib
 import os
 import stat
-import subprocess
+
+# Only the system mdls utility is used to query macOS metadata.
+import subprocess  # nosec B404
 import sys
 import time
 from dataclasses import dataclass, field
@@ -28,9 +31,13 @@ def date_added(path: Path) -> float | None:
     if sys.platform != "darwin":
         return None
     try:
-        result = subprocess.run(
-            ["mdls", "-raw", "-name", "kMDItemDateAdded", str(path)],
-            capture_output=True, text=True, timeout=2, check=False,
+        # The system executable is fixed and an absolute filename is never an option.
+        result = subprocess.run(  # nosec B603
+            ["/usr/bin/mdls", "-raw", "-name", "kMDItemDateAdded", str(path.absolute())],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
         )
         if result.returncode == 0:
             return datetime.strptime(result.stdout.strip(), "%Y-%m-%d %H:%M:%S %z").timestamp()
@@ -41,16 +48,19 @@ def date_added(path: Path) -> float | None:
 
 def is_hidden(name: str, info: os.stat_result) -> bool:
     attributes = getattr(info, "st_file_attributes", 0)
-    return name.startswith(".") or bool(attributes & getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 2)) or bool(
-        getattr(info, "st_flags", 0) & getattr(stat, "UF_HIDDEN", 0)
+    return (
+        name.startswith(".")
+        or bool(attributes & getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 2))
+        or bool(getattr(info, "st_flags", 0) & getattr(stat, "UF_HIDDEN", 0))
     )
 
 
 def owner_name(info: os.stat_result) -> str | None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         return None
     try:
         import pwd
+
         return pwd.getpwuid(info.st_uid).pw_name
     except (ImportError, KeyError, OSError):
         return str(info.st_uid)
@@ -59,7 +69,9 @@ def owner_name(info: os.stat_result) -> str | None:
 def entry_kind(info: os.stat_result) -> str:
     # All Windows reparse points are conservatively treated as links. Some
     # represent cloud placeholders rather than conventional symbolic links.
-    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024):
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024
+    ):
         return "link"
     if stat.S_ISDIR(info.st_mode):
         return "directory"
@@ -75,6 +87,9 @@ def windows_allocated_size(path: Path, expected: os.stat_result) -> int | None:
     of the file. Open the reparse point itself and verify the size before
     accepting the result. A driver or filesystem may not support this query.
     """
+    if sys.platform != "win32":
+        return None
+
     import ctypes
     from ctypes import wintypes
 
@@ -89,8 +104,15 @@ def windows_allocated_size(path: Path, expected: os.stat_result) -> int | None:
 
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     create = kernel.CreateFileW
-    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
-                       wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
     create.restype = wintypes.HANDLE
     query = kernel.GetFileInformationByHandleEx
     query.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
@@ -115,8 +137,15 @@ def windows_allocated_size(path: Path, expected: os.stat_result) -> int | None:
             filename = prefix + "UNC\\" + filename[2:]
         else:
             filename = prefix + filename
-    handle = create(filename, file_read_attributes, share_read_write_delete,
-                    None, open_existing, open_reparse_point | open_no_recall, None)
+    handle = create(
+        filename,
+        file_read_attributes,
+        share_read_write_delete,
+        None,
+        open_existing,
+        open_reparse_point | open_no_recall,
+        None,
+    )
     if handle is None or handle == invalid_handle:
         return None
     try:
@@ -155,7 +184,12 @@ def file_identity(info: os.stat_result) -> tuple[int, int, int, int]:
 
 def checksum(path: Path, algorithm: str, expected: os.stat_result) -> str:
     """Hash a regular file, checking its identity and modification metadata."""
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as stream:
         before = os.fstat(stream.fileno())
@@ -188,7 +222,10 @@ class IgnoreRules:
 
     def matches(self, relative: str, directory: bool) -> bool:
         name = relative.rsplit("/", 1)[-1]
-        if any(fnmatch.fnmatchcase(relative, pattern) or fnmatch.fnmatchcase(name, pattern) for pattern in self.patterns):
+        if any(
+            fnmatch.fnmatchcase(relative, pattern) or fnmatch.fnmatchcase(name, pattern)
+            for pattern in self.patterns
+        ):
             return True
         return bool(self.git and self.git.match_file(relative + ("/" if directory else "")))
 
@@ -197,7 +234,7 @@ def scan(
     root: Path,
     options: ScanOptions,
     enhanced: bool = False,
-    progress: ProgressCallback | None = None
+    progress: ProgressCallback | None = None,
 ) -> Inventory:
     """Traverse iteratively, without following links or scanning past depth.
 
@@ -233,11 +270,7 @@ def scan(
         complete: bool = True
 
     def make_frame(
-        path: Path,
-        relative: str,
-        level: int,
-        output: list[Entry] | None,
-        node: Entry | None
+        path: Path, relative: str, level: int, output: list[Entry] | None, node: Entry | None
     ) -> Frame:
         frame = Frame(path, relative, level, output, node)
         try:
@@ -264,8 +297,14 @@ def scan(
             if frame.node is not None and options.folder_sizes:
                 frame.node.folder_size = frame.total
                 frame.node.folder_size_complete = frame.complete
-                frame.node.folder_unique = frame.unique + sum(size for size, _ in frame.hardlinks.values())
-                frame.node.folder_allocated = frame.allocated + sum(blocks or 0 for _, blocks in frame.hardlinks.values()) if frame.allocated_complete else None
+                frame.node.folder_unique = frame.unique + sum(
+                    size for size, _ in frame.hardlinks.values()
+                )
+                frame.node.folder_allocated = (
+                    frame.allocated + sum(blocks or 0 for _, blocks in frame.hardlinks.values())
+                    if frame.allocated_complete
+                    else None
+                )
                 frame.node.folder_allocated_complete = frame.complete and frame.allocated_complete
             if stack:
                 stack[-1].total += frame.total
@@ -281,8 +320,14 @@ def scan(
             elif options.folder_sizes:
                 result.root_size = frame.total
                 result.root_size_complete = frame.complete
-                result.root_unique = frame.unique + sum(size for size, _ in frame.hardlinks.values())
-                result.root_allocated = frame.allocated + sum(blocks or 0 for _, blocks in frame.hardlinks.values()) if frame.allocated_complete else None
+                result.root_unique = frame.unique + sum(
+                    size for size, _ in frame.hardlinks.values()
+                )
+                result.root_allocated = (
+                    frame.allocated + sum(blocks or 0 for _, blocks in frame.hardlinks.values())
+                    if frame.allocated_complete
+                    else None
+                )
                 result.root_allocated_complete = frame.complete and frame.allocated_complete
             continue
         item = frame.items[frame.index]
@@ -323,13 +368,21 @@ def scan(
         node = None
         if visible and frame.output is not None:
             node = Entry(
-                path=relative, kind=kind, size=info.st_size if kind == "file" else None,
+                path=relative,
+                kind=kind,
+                size=info.st_size if kind == "file" else None,
                 allocated=allocated if kind == "file" else None,
                 hardlink_count=info.st_nlink if kind == "file" else None,
-                storage_key=f"{info.st_dev}:{info.st_ino}" if kind == "file" and info.st_nlink > 1 and info.st_ino else None,
-                created=creation_time(info), modified=info.st_mtime, accessed=info.st_atime,
-                modified_ns=info.st_mtime_ns, permissions=stat.filemode(info.st_mode),
-                owner=owner_name(info), hidden=hidden,
+                storage_key=f"{info.st_dev}:{info.st_ino}"
+                if kind == "file" and info.st_nlink > 1 and info.st_ino
+                else None,
+                created=creation_time(info),
+                modified=info.st_mtime,
+                accessed=info.st_atime,
+                modified_ns=info.st_mtime_ns,
+                permissions=stat.filemode(info.st_mode),
+                owner=owner_name(info),
+                hidden=hidden,
                 added=date_added(path) if options.date_added else None,
             )
             frame.output.append(node)
@@ -349,13 +402,11 @@ def scan(
             if node:
                 node.limited = not descend
             if descend or options.folder_sizes:
-                stack.append(make_frame(
-                    path,
-                    relative,
-                    level,
-                    node.children if node and descend else None,
-                    node
-                ))
+                stack.append(
+                    make_frame(
+                        path, relative, level, node.children if node and descend else None, node
+                    )
+                )
         now = time.monotonic()
         if progress and now - last_progress >= 0.15:
             progress(result)

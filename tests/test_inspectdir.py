@@ -1,5 +1,5 @@
 """Regression tests for the scanner, presentation and distribution contract."""
-import argparse
+
 import json
 import os
 import subprocess
@@ -12,7 +12,7 @@ from inspectdir.documentation import make_parser
 from inspectdir.exporters import export_inventory, html_report
 from inspectdir.inventory import compare, flatten, parse_size, select_entries, snapshot
 from inspectdir.models import ScanOptions
-from inspectdir.render import DEFAULT_COLUMNS, basic_lines, safe_text
+from inspectdir.render import DEFAULT_COLUMNS, safe_text
 from inspectdir.scanner import scan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +101,9 @@ def test_snapshot_changes_and_checksum(sample):
     (sample / "new.txt").touch()
     (sample / "docs" / "manual.pdf").unlink()
     after = scan(sample, options)
-    differences = dict((path, status) for status, path in compare(old, snapshot(after, after.entries)))
+    differences = dict(
+        (path, status) for status, path in compare(old, snapshot(after, after.entries))
+    )
     assert differences["README.md"] == "modified"
     assert differences["new.txt"] == "added"
     assert differences["docs/manual.pdf"] == "removed"
@@ -150,7 +152,9 @@ def test_portable_no_site_and_parity(sample, tmp_path):
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
     common = [str(sample), "-d", "all", "--hash", "sha256", "--folder-sizes", "-o"]
     subprocess.run([sys.executable, "-I", "-S", str(PORTABLE), *common, str(portable)], check=True)
-    subprocess.run([sys.executable, "-m", "inspectdir", *common, str(packaged)], env=env, check=True)
+    subprocess.run(
+        [sys.executable, "-m", "inspectdir", *common, str(packaged)], env=env, check=True
+    )
     a, b = (json.loads(path.read_text()) for path in (portable, packaged))
     # Hashing can update atime. All other inventory results must match.
     for data in (a, b):
@@ -161,10 +165,39 @@ def test_portable_no_site_and_parity(sample, tmp_path):
 
 
 def test_rich_and_basic_output(sample):
-    result = subprocess.run([sys.executable, str(PORTABLE), str(sample), "--details", "--renderer", "rich", "--color", "always", "--width", "100"], capture_output=True, text=True)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(PORTABLE),
+            str(sample),
+            "--details",
+            "--renderer",
+            "rich",
+            "--color",
+            "always",
+            "--width",
+            "100",
+        ],
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 0, result.stderr
     assert "README.md" in result.stdout
-    result = subprocess.run([sys.executable, "-S", str(PORTABLE), str(sample), "--plain", "--ascii", "--details", "--width", "45"], capture_output=True, text=True)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            str(PORTABLE),
+            str(sample),
+            "--plain",
+            "--ascii",
+            "--details",
+            "--width",
+            "45",
+        ],
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 0, result.stderr
     assert "README.md" in result.stdout and "\x1b" not in result.stdout
 
@@ -201,7 +234,7 @@ def test_cli_compare_exit_codes(sample, tmp_path):
 
 
 def test_offline_snapshot_and_capture_timestamp(sample, tmp_path):
-    from inspectdir.inventory import restore_inventory, load_snapshot
+    from inspectdir.inventory import load_snapshot, restore_inventory
 
     result = scan(sample, ScanOptions(depth=None, folder_sizes=True, hash_algorithm="sha256"))
     captured = snapshot(result, result.entries)
@@ -211,12 +244,41 @@ def test_offline_snapshot_and_capture_timestamp(sample, tmp_path):
     restored = restore_inventory(load_snapshot(saved))
     assert snapshot(restored, restored.entries) == captured
     output = tmp_path / "short.json"
-    subprocess.run([sys.executable, "-I", "-S", str(PORTABLE), "--from", str(saved), "-d", "1", "-o", str(output)], check=True)
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(PORTABLE),
+            "--from",
+            str(saved),
+            "-d",
+            "1",
+            "-o",
+            str(output),
+        ],
+        check=True,
+    )
     data = json.loads(output.read_text())
     assert data["filtered"] and not data["complete_within_scope"]
     assert data["captured_at"] == captured["captured_at"]
     assert len(data["entries"]) == 3
-    assert subprocess.run([sys.executable, "-I", "-S", str(PORTABLE), "--from", str(saved), "--compare", str(saved)], capture_output=True).returncode == 0
+    assert (
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(PORTABLE),
+                "--from",
+                str(saved),
+                "--compare",
+                str(saved),
+            ],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
 
 
 def test_hardlinks_and_allocated(sample):
@@ -230,7 +292,10 @@ def test_hardlinks_and_allocated(sample):
     assert result.root_unique == 1405
     assert paths(result)["docs"].folder_unique == 1400
     if hasattr(source.stat(), "st_blocks"):
-        expected = sum((sample / name).stat().st_blocks * 512 for name in ("docs/manual.pdf", "docs/nested/file.bin", "README.md"))
+        expected = sum(
+            (sample / name).stat().st_blocks * 512
+            for name in ("docs/manual.pdf", "docs/nested/file.bin", "README.md")
+        )
         assert result.root_allocated == expected
         assert result.root_allocated_complete
     elif sys.platform == "win32":
@@ -258,11 +323,23 @@ def test_content_and_metadata_modes(sample):
     os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns + 10_000_000_000))
     after = scan(sample, opts)
     new = snapshot(after, after.entries)
-    assert dict((path, status) for status, path in compare(before, new, "content"))["README.md"] == "verified"
-    assert dict((path, status) for status, path in compare(before, new, "all"))["README.md"] == "metadata-changed"
+    assert (
+        dict((path, status) for status, path in compare(before, new, "content"))["README.md"]
+        == "verified"
+    )
+    assert (
+        dict((path, status) for status, path in compare(before, new, "all"))["README.md"]
+        == "metadata-changed"
+    )
     target.write_text("different", encoding="utf-8")
     after = scan(sample, opts)
-    assert dict((path, status) for status, path in compare(before, snapshot(after, after.entries), "all"))["README.md"] == "content-changed"
+    assert (
+        dict(
+            (path, status)
+            for status, path in compare(before, snapshot(after, after.entries), "all")
+        )["README.md"]
+        == "content-changed"
+    )
 
 
 def test_rename_candidates(sample):
@@ -290,7 +367,14 @@ def test_redaction_and_markdown(sample, tmp_path):
     assert str(sample) not in data
     with pytest.raises(ValueError):
         compare(snapshot(redacted, entries), snapshot(redacted, entries))
-    export_inventory(tmp_path / "report.md", redacted, entries, DEFAULT_COLUMNS, make_parser().parse_args([]), True)
+    export_inventory(
+        tmp_path / "report.md",
+        redacted,
+        entries,
+        DEFAULT_COLUMNS,
+        make_parser().parse_args([]),
+        True,
+    )
     assert "# Directory inventory" in (tmp_path / "report.md").read_text()
 
 
@@ -301,14 +385,32 @@ def test_old_snapshot_compatibility(sample):
     old = snapshot(result, result.entries)
     old["scope"].pop("one_filesystem")
     old["version"] = "1.0.0"
-    for key in ("excluded_paths", "boundary_paths", "exclusions_recorded", "host_platform", "complete_within_scope", "root_unique", "root_allocated", "root_allocated_complete"):
+    for key in (
+        "excluded_paths",
+        "boundary_paths",
+        "exclusions_recorded",
+        "host_platform",
+        "complete_within_scope",
+        "root_unique",
+        "root_allocated",
+        "root_allocated_complete",
+    ):
         old.pop(key)
     for entry in old["entries"]:
-        for key in ("allocated", "storage_key", "hardlink_count", "folder_allocated", "folder_unique", "folder_allocated_complete"):
+        for key in (
+            "allocated",
+            "storage_key",
+            "hardlink_count",
+            "folder_allocated",
+            "folder_unique",
+            "folder_allocated_complete",
+        ):
             entry.pop(key)
     restored = restore_inventory(old)
     assert not restored.exclusions_recorded
-    assert all(status == "unchanged" for status, path in compare(old, snapshot(result, result.entries)))
+    assert all(
+        status == "unchanged" for status, path in compare(old, snapshot(result, result.entries))
+    )
 
 
 def test_comparison_html(sample, tmp_path):
@@ -320,6 +422,18 @@ def test_comparison_html(sample, tmp_path):
     subprocess.run([*command, *common, str(before)], check=True)
     (sample / "README.md").write_text("new content", encoding="utf-8")
     subprocess.run([*command, *common, str(after)], check=True)
-    completed = subprocess.run([*command, "--from", str(after), "--compare", str(before), "--compare-mode", "all", "-o", str(report)])
+    completed = subprocess.run(
+        [
+            *command,
+            "--from",
+            str(after),
+            "--compare",
+            str(before),
+            "--compare-mode",
+            "all",
+            "-o",
+            str(report),
+        ]
+    )
     assert completed.returncode == 4
     assert "content-changed" in report.read_text()

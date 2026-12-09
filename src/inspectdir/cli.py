@@ -1,20 +1,50 @@
 """Shared argument processing and application orchestration."""
+
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 import shutil
-import subprocess
+
+# Subprocess execution is used only for explicit clipboard requests.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
 from .documentation import EXAMPLES, make_parser, manual
-from .exporters import export_inventory, export_comparison
-from .installation import doctor, install_application, install_native_help, uninstall_application, installation_owner, manager_instructions
-from .inventory import compare, load_snapshot, restore_inventory, limit_entries, redact_inventory, rename_candidates, parse_since, parse_size, parse_within, select_entries, snapshot, summary
-from .models import ScanOptions, VERSION
-from .render import COLUMNS, DEFAULT_COLUMNS, basic_lines, human_size, render_tree, render_usage, safe_text
+from .exporters import export_comparison, export_inventory
+from .installation import (
+    doctor,
+    install_application,
+    install_native_help,
+    installation_owner,
+    manager_instructions,
+    uninstall_application,
+)
+from .inventory import (
+    compare,
+    limit_entries,
+    load_snapshot,
+    parse_since,
+    parse_size,
+    parse_within,
+    redact_inventory,
+    rename_candidates,
+    restore_inventory,
+    select_entries,
+    snapshot,
+    summary,
+)
+from .models import VERSION, ScanOptions
+from .render import (
+    COLUMNS,
+    DEFAULT_COLUMNS,
+    basic_lines,
+    human_size,
+    render_tree,
+    render_usage,
+    safe_text,
+)
 from .scanner import scan
 
 
@@ -30,6 +60,7 @@ def copy_text(text: str, enhanced: bool) -> None:
     if enhanced:
         try:
             import pyperclip
+
             pyperclip.copy(text)
             return
         except (ImportError, RuntimeError):
@@ -39,10 +70,14 @@ def copy_text(text: str, enhanced: bool) -> None:
         ["pbcopy"],
         ["wl-copy"],
         ["xclip", "-selection", "clipboard"],
-        ["xsel", "--clipboard", "--input"]
+        ["xsel", "--clipboard", "--input"],
     ):
-        if shutil.which(command[0]):
-            subprocess.run(command, input=text, text=True, check=True)
+        provider = shutil.which(command[0])
+        if provider:
+            # The provider is selected by name from PATH. Report text goes only to stdin.
+            subprocess.run(  # nosec B603
+                [str(Path(provider).absolute()), *command[1:]], input=text, text=True, check=True
+            )
             return
     raise ValueError("no usable clipboard provider found")
 
@@ -78,7 +113,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args = parser.parse_args(argv)
     enhanced = installed or args.renderer == "rich"
-    rich_enabled = enhanced and rich_available and args.renderer != "basic" and not args.plain and (sys.stdout.isatty() or args.color == "always")
+    rich_enabled = (
+        enhanced
+        and rich_available
+        and args.renderer != "basic"
+        and not args.plain
+        and (sys.stdout.isatty() or args.color == "always")
+    )
     try:
         if args.version:
             print(f"inspectdir {VERSION} ({'installed' if installed else 'portable'})")
@@ -103,7 +144,9 @@ def main(argv: list[str] | None = None) -> int:
             print(manager_instructions(installation_owner(), "update"))
             return 0
         if args.renderer == "rich" and not rich_available:
-            raise ValueError("Rich is not installed; use --renderer basic or install the enhanced edition")
+            raise ValueError(
+                "Rich is not installed; use --renderer basic or install the enhanced edition"
+            )
         if args.width is not None and args.width < 20:
             raise ValueError("width must be at least 20")
         if args.min_size:
@@ -116,17 +159,46 @@ def main(argv: list[str] | None = None) -> int:
             args.path = input("Directory [current]: ").strip() or "."
             args.depth = input("Depth [2; or all]: ").strip() or "2"
         root = Path(args.path or ".").expanduser()
-        filtered = bool(args.dirs_only or args.empty or args.match or args.extensions or args.min_size or args.modified_since or args.modified_within)
-        if args.compare and (filtered or args.usage or args.clipboard or args.depth is not None and args.from_snapshot):
-            raise ValueError("comparison cannot be combined with selection filters, usage, clipboard or an offline depth override")
+        filtered = bool(
+            args.dirs_only
+            or args.empty
+            or args.match
+            or args.extensions
+            or args.min_size
+            or args.modified_since
+            or args.modified_within
+        )
+        if args.compare and (
+            filtered
+            or args.usage
+            or args.clipboard
+            or args.depth is not None
+            and args.from_snapshot
+        ):
+            raise ValueError(
+                "comparison cannot be combined with selection filters, usage, clipboard or an offline depth override"
+            )
         if args.usage and args.output:
-            raise ValueError("usage view cannot be exported directly; use --folder-sizes -d 1 -o FILE")
+            raise ValueError(
+                "usage view cannot be exported directly; use --folder-sizes -d 1 -o FILE"
+            )
         if args.usage and filtered:
             raise ValueError("usage cannot be combined with selection filters")
-        if args.from_snapshot and (args.path or args.hidden or args.exclude or args.exclude_from or args.one_filesystem or args.hash):
+        if args.from_snapshot and (
+            args.path
+            or args.hidden
+            or args.exclude
+            or args.exclude_from
+            or args.one_filesystem
+            or args.hash
+        ):
             raise ValueError("offline viewing cannot change capture scope or calculate new hashes")
-        if args.share_safe and (not args.output or args.absolute or args.compare or args.clipboard or args.summary):
-            raise ValueError("--share-safe requires an inventory export without absolute paths, comparison, clipboard or summary")
+        if args.share_safe and (
+            not args.output or args.absolute or args.compare or args.clipboard or args.summary
+        ):
+            raise ValueError(
+                "--share-safe requires an inventory export without absolute paths, comparison, clipboard or summary"
+            )
         if args.rename_candidates and (not args.compare or args.output):
             raise ValueError("--rename-candidates requires a terminal comparison")
         if args.compare_mode != "default" and not args.compare:
@@ -138,8 +210,20 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("invalid snapshot depth")
         if args.usage:
             depth = 1
-        ignore_lines = tuple(Path(args.exclude_from).expanduser().read_text(encoding="utf-8-sig").splitlines()) if args.exclude_from else tuple(scope.get("ignore_lines", []))
-        columns = tuple(part.strip().lower() for part in args.columns.split(",")) if args.columns else DEFAULT_COLUMNS if args.details else ("size",) if args.sizes or args.folder_sizes else ()
+        ignore_lines = (
+            tuple(Path(args.exclude_from).expanduser().read_text(encoding="utf-8-sig").splitlines())
+            if args.exclude_from
+            else tuple(scope.get("ignore_lines", []))
+        )
+        columns = (
+            tuple(part.strip().lower() for part in args.columns.split(","))
+            if args.columns
+            else DEFAULT_COLUMNS
+            if args.details
+            else ("size",)
+            if args.sizes or args.folder_sizes
+            else ()
+        )
         if any(column not in COLUMNS for column in columns) or len(set(columns)) != len(columns):
             raise ValueError("unknown or repeated metadata column")
         if args.hash and "digest" not in columns:
@@ -154,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             folder_sizes=args.folder_sizes or args.usage,
             hash_algorithm=args.hash or (old.get("hash_algorithm") if old else None),
             date_added="added" in columns or args.sort == "added",
-            one_filesystem=args.one_filesystem or scope.get("one_filesystem", False)
+            one_filesystem=args.one_filesystem or scope.get("one_filesystem", False),
         )
         if options.hash_algorithm not in (None, "sha256", "sha512", "blake2b"):
             raise ValueError("unsupported snapshot hash algorithm")
@@ -169,13 +253,15 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.reconfigure(errors="backslashreplace")
         progress = None
         if sys.stderr.isatty() and not args.no_progress and not args.plain:
+
             def show_progress(inventory):
                 print(
                     f"\rScanning: {inventory.visited:,} entries | {human_size(inventory.bytes_seen)}",
                     end="",
                     file=sys.stderr,
-                    flush=True
+                    flush=True,
                 )
+
             progress = show_progress
         try:
             if args.from_snapshot:
@@ -184,14 +270,25 @@ def main(argv: list[str] | None = None) -> int:
                 from rich.console import Console
                 from rich.live import Live
                 from rich.text import Text
+
                 console = Console(stderr=True, highlight=False)
                 with Live(
                     Text("Scanning directories..."),
                     console=console,
                     transient=True,
-                    refresh_per_second=8
+                    refresh_per_second=8,
                 ) as live:
-                    result = scan(root, options, enhanced, lambda inventory: live.update(Text(f"Scanning: {inventory.visited:,} entries | {human_size(inventory.bytes_seen)}", style="cyan")))
+                    result = scan(
+                        root,
+                        options,
+                        enhanced,
+                        lambda inventory: live.update(
+                            Text(
+                                f"Scanning: {inventory.visited:,} entries | {human_size(inventory.bytes_seen)}",
+                                style="cyan",
+                            )
+                        ),
+                    )
             else:
                 result = scan(root, options, enhanced, progress)
         finally:
@@ -199,8 +296,12 @@ def main(argv: list[str] | None = None) -> int:
                 print("\r" + " " * 78 + "\r", end="", file=sys.stderr, flush=True)
         entries = select_entries(result.entries, args)
         if args.from_snapshot and not old:
-            view_depth = 1 if args.usage else depth_value(args.depth) if args.depth is not None else None
-            if view_depth is not None and (result.options.depth is None or view_depth < result.options.depth):
+            view_depth = (
+                1 if args.usage else depth_value(args.depth) if args.depth is not None else None
+            )
+            if view_depth is not None and (
+                result.options.depth is None or view_depth < result.options.depth
+            ):
                 entries = limit_entries(entries, view_depth)
                 filtered = True
             if args.usage and result.options.depth == 0:
@@ -208,13 +309,26 @@ def main(argv: list[str] | None = None) -> int:
         if result.source_incomplete and not result.source_filtered and not result.warnings:
             print("warning: saved inventory is marked incomplete", file=sys.stderr)
         for warning in result.warnings:
-            print("warning: " + ("details withheld" if args.share_safe else safe_text(warning)), file=sys.stderr)
+            print(
+                "warning: " + ("details withheld" if args.share_safe else safe_text(warning)),
+                file=sys.stderr,
+            )
         if old:
             changes = compare(old, snapshot(result, entries), args.compare_mode)
             counts = {status: 0 for status in ("added", "removed", "modified", "unchanged")}
             if args.compare_mode != "default":
-                counts.update({status: 0 for status in ("verified", "content-changed", "metadata-changed")})
-            marks = {"added": "+", "removed": "-", "modified": "~", "unchanged": " ", "verified": "=", "content-changed": "!", "metadata-changed": "~"}
+                counts.update(
+                    {status: 0 for status in ("verified", "content-changed", "metadata-changed")}
+                )
+            marks = {
+                "added": "+",
+                "removed": "-",
+                "modified": "~",
+                "unchanged": " ",
+                "verified": "=",
+                "content-changed": "!",
+                "metadata-changed": "~",
+            }
             for status, path in changes:
                 counts[status] += 1
                 if status not in ("unchanged", "verified") and not args.output:
@@ -222,12 +336,27 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{marks[status]} {safe_text(path)}{label}")
             if args.rename_candidates:
                 for before, after in rename_candidates(old, snapshot(result, entries), changes):
-                    print("Possible rename group (not proven): " + ", ".join(map(safe_text, before)) + " -> " + ", ".join(map(safe_text, after)))
+                    print(
+                        "Possible rename group (not proven): "
+                        + ", ".join(map(safe_text, before))
+                        + " -> "
+                        + ", ".join(map(safe_text, after))
+                    )
             if args.output:
-                export_comparison(Path(args.output).expanduser(), changes, counts, old, result, args)
+                export_comparison(
+                    Path(args.output).expanduser(), changes, counts, old, result, args
+                )
             else:
                 print(" | ".join(f"{count:,} {status}" for status, count in counts.items()))
-            return 4 if any(count for status, count in counts.items() if status not in ("unchanged", "verified")) else 0
+            return (
+                4
+                if any(
+                    count
+                    for status, count in counts.items()
+                    if status not in ("unchanged", "verified")
+                )
+                else 0
+            )
         if args.output:
             output = Path(args.output).expanduser()
             if args.share_safe:
@@ -240,14 +369,19 @@ def main(argv: list[str] | None = None) -> int:
         else:
             render_tree(result, entries, columns, args, rich_enabled)
         if args.summary:
-            for extension, values in sorted(summary(entries)["extensions"].items(), key=lambda item: (-item[1]["bytes"], item[0])):
+            for extension, values in sorted(
+                summary(entries)["extensions"].items(),
+                key=lambda item: (-item[1]["bytes"], item[0]),
+            ):
                 print(
                     f"{safe_text(extension):15} {values['count']:8,} {human_size(values['bytes']):>14}",
-                    file=sys.stderr if args.output else sys.stdout
+                    file=sys.stderr if args.output else sys.stdout,
                 )
         if args.clipboard:
             copy_text("\n".join(basic_lines(result, entries, columns, args)) + "\n", enhanced)
-        return 3 if result.warnings or (result.source_incomplete and not result.source_filtered) else 0
+        return (
+            3 if result.warnings or (result.source_incomplete and not result.source_filtered) else 0
+        )
     except KeyboardInterrupt:
         print("\nInterrupted; no complete inventory produced.", file=sys.stderr)
         return 130
@@ -259,8 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.SubprocessError,
         EOFError,
         RuntimeError,
-        OverflowError
+        OverflowError,
     ) as error:
         print(f"inspectdir: {safe_text(str(error))}", file=sys.stderr)
         return 1
-

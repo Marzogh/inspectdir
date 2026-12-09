@@ -1,12 +1,13 @@
 """Inventory records and scan configuration."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
-from typing import Callable
-from datetime import datetime
 import platform
+from dataclasses import dataclass, field, fields
+from datetime import datetime
+from typing import Callable
 
-VERSION = "1.0.0rc4"
+VERSION = "1.0.0rc5"
 SCHEMA_VERSION = 1
 
 
@@ -46,7 +47,9 @@ class Entry:
 
     def record(self) -> dict:
         """Return the flat representation used by CSV and JSON."""
-        return {item.name: getattr(self, item.name) for item in fields(self) if item.name != "children"}
+        return {
+            item.name: getattr(self, item.name) for item in fields(self) if item.name != "children"
+        }
 
 
 @dataclass

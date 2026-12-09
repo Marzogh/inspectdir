@@ -9,5 +9,5 @@
         15 B  15 B      4.1 kB     2026-12-09 00:11  ├── source/
         15 B  15 B      4.1 kB     2026-12-09 00:11  │   └── main.py
         16 B  16 B      4.1 kB     2026-12-09 00:11  └── README.md
-    
+
     3 directories | 4 files | 41.62 kB displayed file bytes | filtered source snapshot

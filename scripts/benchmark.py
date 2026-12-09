@@ -1,4 +1,5 @@
 """Reproducible synthetic scanner benchmark; never touches an existing archive."""
+
 from __future__ import annotations
 
 import tempfile

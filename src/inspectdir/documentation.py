@@ -1,4 +1,5 @@
 """Shared help text, examples and native manual generation."""
+
 from __future__ import annotations
 
 import argparse
@@ -64,28 +65,32 @@ require a new shell. See --doctor and installation documentation.
 
 
 def make_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="inspectdir", description="Inspect directory trees, metadata, storage and snapshots.", formatter_class=argparse.RawDescriptionHelpFormatter, epilog="Use --manual for the full reference and --examples for worked commands.")
+    parser = argparse.ArgumentParser(
+        prog="inspectdir",
+        description="Inspect directory trees, metadata, storage and snapshots.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Use --manual for the full reference and --examples for worked commands.",
+    )
     parser.add_argument("path", nargs="?", help="directory to inspect (interactive if omitted)")
     traversal = parser.add_argument_group("Traversal")
     traversal.add_argument(
-        "-d",
-        "--depth",
-        metavar="N|all",
-        help="maximum displayed depth (default 2)"
+        "-d", "--depth", metavar="N|all", help="maximum displayed depth (default 2)"
     )
-    traversal.add_argument("--one-filesystem", action="store_true", help="skip entries on other filesystem devices")
+    traversal.add_argument(
+        "--one-filesystem", action="store_true", help="skip entries on other filesystem devices"
+    )
     traversal.add_argument("--hidden", action="store_true", help="include hidden entries")
     traversal.add_argument(
         "--exclude",
         nargs="+",
         default=[],
         metavar="PATTERN",
-        help="exclude wildcard names or relative paths"
+        help="exclude wildcard names or relative paths",
     )
     traversal.add_argument(
         "--exclude-from",
         metavar="FILE",
-        help="Git-style exclusions from one file (installed edition)"
+        help="Git-style exclusions from one file (installed edition)",
     )
     selection = parser.add_argument_group("Selection and sorting")
     selection.add_argument("--dirs-only", action="store_true", help="display directories only")
@@ -95,95 +100,95 @@ def make_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=[],
         metavar="PATTERN",
-        help="match filenames or relative paths"
+        help="match filenames or relative paths",
     )
     selection.add_argument(
-        "--extensions",
-        nargs="+",
-        default=[],
-        metavar="EXT",
-        help="include file extensions"
+        "--extensions", nargs="+", default=[], metavar="EXT", help="include file extensions"
     )
     selection.add_argument("--min-size", help="minimum logical size (e.g. 100MB, 2GiB)")
     selection.add_argument(
-        "--modified-since",
-        metavar="DATE",
-        help="ISO date or datetime, local time"
+        "--modified-since", metavar="DATE", help="ISO date or datetime, local time"
     )
     selection.add_argument(
-        "--modified-within",
-        metavar="DURATION",
-        help="recent changes, e.g. 7d or 12h"
+        "--modified-within", metavar="DURATION", help="recent changes, e.g. 7d or 12h"
     )
     selection.add_argument(
         "--sort",
         choices=("name", "size", "created", "added", "modified", "accessed"),
         default="name",
-        help="sort within directories"
+        help="sort within directories",
     )
     selection.add_argument(
-        "--descending",
-        action="store_true",
-        help="reverse sort order within entry types"
+        "--descending", action="store_true", help="reverse sort order within entry types"
     )
     metadata = parser.add_argument_group("Metadata and inspection")
     metadata.add_argument("--sizes", action="store_true", help="display file sizes")
     metadata.add_argument(
-        "--details",
-        action="store_true",
-        help="display size, created and modified dates"
+        "--details", action="store_true", help="display size, created and modified dates"
     )
     metadata.add_argument(
         "--columns",
         metavar="LIST",
-        help="comma-separated metadata fields: size, allocated, unique, created, added, modified, accessed, permissions, owner, extension, target, hidden, digest"
+        help="comma-separated metadata fields: size, allocated, unique, created, added, modified, accessed, permissions, owner, extension, target, hidden, digest",
     )
     metadata.add_argument(
-        "--folder-sizes",
-        action="store_true",
-        help="calculate full eligible descendant sizes"
+        "--folder-sizes", action="store_true", help="calculate full eligible descendant sizes"
     )
     metadata.add_argument("--bytes", action="store_true", help="show exact byte counts")
-    metadata.add_argument("--date-format", default="%Y-%m-%d %H:%M", help="strftime format for displayed dates")
-    metadata.add_argument("--hash", choices=("sha256", "sha512", "blake2b"), help="calculate content checksums for displayed files")
     metadata.add_argument(
-        "--summary",
-        action="store_true",
-        help="append counts and size breakdown by extension"
+        "--date-format", default="%Y-%m-%d %H:%M", help="strftime format for displayed dates"
+    )
+    metadata.add_argument(
+        "--hash",
+        choices=("sha256", "sha512", "blake2b"),
+        help="calculate content checksums for displayed files",
+    )
+    metadata.add_argument(
+        "--summary", action="store_true", help="append counts and size breakdown by extension"
     )
     metadata.add_argument("--usage", action="store_true", help="show storage by top-level entry")
-    metadata.add_argument("--from", dest="from_snapshot", metavar="SNAPSHOT", help="inspect a saved inventory offline")
-    metadata.add_argument("--compare-mode", choices=("default", "content", "all"), default="default", help="verify content or report metadata differences separately (requires hashes)")
-    metadata.add_argument("--rename-candidates", action="store_true", help="show possible moves based on equal checksums")
+    metadata.add_argument(
+        "--from", dest="from_snapshot", metavar="SNAPSHOT", help="inspect a saved inventory offline"
+    )
+    metadata.add_argument(
+        "--compare-mode",
+        choices=("default", "content", "all"),
+        default="default",
+        help="verify content or report metadata differences separately (requires hashes)",
+    )
+    metadata.add_argument(
+        "--rename-candidates",
+        action="store_true",
+        help="show possible moves based on equal checksums",
+    )
     metadata.add_argument("--compare", metavar="SNAPSHOT", help="compare against a JSON inventory")
     output = parser.add_argument_group("Output")
-    output.add_argument("-o", "--output", metavar="FILE", help="export .txt, .html, .csv, .json or .md")
     output.add_argument(
-        "--overwrite",
-        action="store_true",
-        help="allow replacing the explicitly named export"
+        "-o", "--output", metavar="FILE", help="export .txt, .html, .csv, .json or .md"
     )
-    output.add_argument("--share-safe", action="store_true", help="omit root, owners, link targets and raw diagnostics from exports; names remain visible")
+    output.add_argument(
+        "--overwrite", action="store_true", help="allow replacing the explicitly named export"
+    )
+    output.add_argument(
+        "--share-safe",
+        action="store_true",
+        help="omit root, owners, link targets and raw diagnostics from exports; names remain visible",
+    )
     output.add_argument("--absolute", action="store_true", help="display absolute paths")
     output.add_argument(
-        "--clipboard",
-        action="store_true",
-        help="copy plain-text tree (where available)"
+        "--clipboard", action="store_true", help="copy plain-text tree (where available)"
     )
     output.add_argument("--ascii", action="store_true", help="use ASCII branches")
     output.add_argument("--plain", action="store_true", help="use basic renderer without colour")
     output.add_argument("--no-color", action="store_true", help="disable colour")
     output.add_argument(
-        "--color",
-        choices=("auto", "always", "never"),
-        default="auto",
-        help="colour policy"
+        "--color", choices=("auto", "always", "never"), default="auto", help="colour policy"
     )
     output.add_argument(
         "--renderer",
         choices=("auto", "basic", "rich"),
         default="auto",
-        help="select terminal renderer"
+        help="select terminal renderer",
     )
     output.add_argument("--width", type=int, help="override terminal layout width")
     output.add_argument("--no-progress", action="store_true", help="suppress scan progress")
@@ -192,24 +197,31 @@ def make_parser() -> argparse.ArgumentParser:
     management.add_argument("--examples", action="store_true", help="show example commands")
     management.add_argument("--version", action="store_true", help="show version")
     management.add_argument(
-        "--doctor",
-        action="store_true",
-        help="inspect runtime and installation"
-    )
-    management.add_argument("--install", action="store_true", help="install enhanced edition for this user")
-    management.add_argument(
-        "--uninstall",
-        action="store_true",
-        help="remove the self-installed edition"
+        "--doctor", action="store_true", help="inspect runtime and installation"
     )
     management.add_argument(
-        "--update",
-        action="store_true",
-        help="display supported update instructions"
+        "--install", action="store_true", help="install enhanced edition for this user"
     )
-    management.add_argument("--native-help", action="store_true", help="install native help and completion for this user")
+    management.add_argument(
+        "--uninstall", action="store_true", help="remove the self-installed edition"
+    )
+    management.add_argument(
+        "--update", action="store_true", help="display supported update instructions"
+    )
+    management.add_argument(
+        "--native-help",
+        action="store_true",
+        help="install native help and completion for this user",
+    )
     return parser
 
 
 def manual(parser: argparse.ArgumentParser) -> str:
-    return parser.format_help() + "\nBEHAVIOUR AND LIMITATIONS\n\n" + MANUAL_NOTES + "\nEXAMPLES\n\n" + EXAMPLES + "\n"
+    return (
+        parser.format_help()
+        + "\nBEHAVIOUR AND LIMITATIONS\n\n"
+        + MANUAL_NOTES
+        + "\nEXAMPLES\n\n"
+        + EXAMPLES
+        + "\n"
+    )

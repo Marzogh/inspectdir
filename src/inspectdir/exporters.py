@@ -1,4 +1,5 @@
 """Self-contained exports, with atomic writes and no external browser assets."""
+
 from __future__ import annotations
 
 import csv
@@ -12,7 +13,6 @@ from pathlib import Path
 from .inventory import effective_size, flatten, snapshot, summary
 from .models import Entry, Inventory
 from .render import basic_lines, display_name, format_column, human_size
-
 
 HTML_STYLE = """
 :root{color-scheme:light dark;--bg:#fcfcf8;--ink:#222720;--muted:#566055;--rule:#c9d0c5;--accent:#285b43;--hover:#edf2e9}
@@ -125,20 +125,34 @@ def html_report(inventory: Inventory, entries: list[Entry], columns: tuple[str, 
         raw["unique"] = entry.folder_unique if entry.kind == "directory" else entry.size
         # Include only metadata needed by visible sort columns.
         raw = {key: value for key, value in raw.items() if key in (*columns, "name")}
-        rows.append({"path": entry.path, "kind": entry.kind,
-                     "name": display_name(entry, inventory.root, args), "raw": raw,
-                     "display": {column: format_column(entry, column, args) for column in columns}})
+        rows.append(
+            {
+                "path": entry.path,
+                "kind": entry.kind,
+                "name": display_name(entry, inventory.root, args),
+                "raw": raw,
+                "display": {column: format_column(entry, column, args) for column in columns},
+            }
+        )
     # Escape '<' in embedded JSON, preventing a filename from ending the script.
     payload = json.dumps(rows, ensure_ascii=True).replace("<", "\\u003c")
     esc = html.escape
-    headers = "".join(f'<th scope="col"><button data-sort="{column}">{column}</button></th>' for column in columns)
+    headers = "".join(
+        f'<th scope="col"><button data-sort="{column}">{column}</button></th>' for column in columns
+    )
     warnings = "".join(f"<li>{esc(warning)}</li>" for warning in inventory.warnings)
-    warning_block = f'<details class="warn"><summary>{len(inventory.warnings)} warnings: inventory incomplete</summary><ul>{warnings}</ul></details>' if warnings else ""
+    warning_block = (
+        f'<details class="warn"><summary>{len(inventory.warnings)} warnings: inventory incomplete</summary><ul>{warnings}</ul></details>'
+        if warnings
+        else ""
+    )
     if inventory.source_incomplete and not inventory.source_filtered and not inventory.warnings:
         warning_block = '<p class="warn">Saved inventory is marked incomplete.</p>'
     depth = "all" if inventory.options.depth is None else str(inventory.options.depth)
-    provenance = f"Captured {inventory.captured_at} | {inventory.host_platform} | " + ("filtered source" if inventory.source_filtered else "capture scope recorded")
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="author" content="Prajwal Bhattaram"><title>inspectdir | Inventory</title><style>{HTML_STYLE}</style></head><body><main><header><span class="brand">inspectdir</span><small>Directory inventory</small></header><h1>{esc(inventory.root)}</h1><p class="muted">Depth {depth} | {stats['limited']} depth-limited branches | {inventory.excluded} excluded entries</p><div class="stats"><div><strong>{stats['counts']['directory']:,}</strong>Directories</div><div><strong>{stats['counts']['file']:,}</strong>Files</div><div><strong>{human_size(stats['bytes'])}</strong>Displayed file bytes</div></div><p class="muted">{esc(provenance)}</p>{warning_block}<div class="controls"><input id="search" type="search" aria-label="Search inventory" placeholder="Search names and paths"><select id="kind" aria-label="Entry type"><option value="all">All types</option><option value="directory">Directories</option><option value="file">Files</option><option value="link">Links</option><option value="special">Special entries</option></select><button id="expand">Expand all</button><button id="collapse">Collapse all</button></div><p class="muted" id="count" aria-live="polite"></p><div class="table-wrap"><table><thead><tr><th scope="col"><button data-sort="name">Name</button></th>{headers}</tr></thead><tbody></tbody></table></div><noscript>Enable JavaScript to browse this offline inventory.</noscript><footer>inspectdir | Offline report | Logical file sizes; unavailable metadata is marked N/A.</footer></main><script id="inventory" type="application/json">{payload}</script><script>{HTML_SCRIPT}</script></body></html>"""
+    provenance = f"Captured {inventory.captured_at} | {inventory.host_platform} | " + (
+        "filtered source" if inventory.source_filtered else "capture scope recorded"
+    )
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="author" content="Prajwal Bhattaram"><title>inspectdir | Inventory</title><style>{HTML_STYLE}</style></head><body><main><header><span class="brand">inspectdir</span><small>Directory inventory</small></header><h1>{esc(inventory.root)}</h1><p class="muted">Depth {depth} | {stats["limited"]} depth-limited branches | {inventory.excluded} excluded entries</p><div class="stats"><div><strong>{stats["counts"]["directory"]:,}</strong>Directories</div><div><strong>{stats["counts"]["file"]:,}</strong>Files</div><div><strong>{human_size(stats["bytes"])}</strong>Displayed file bytes</div></div><p class="muted">{esc(provenance)}</p>{warning_block}<div class="controls"><input id="search" type="search" aria-label="Search inventory" placeholder="Search names and paths"><select id="kind" aria-label="Entry type"><option value="all">All types</option><option value="directory">Directories</option><option value="file">Files</option><option value="link">Links</option><option value="special">Special entries</option></select><button id="expand">Expand all</button><button id="collapse">Collapse all</button></div><p class="muted" id="count" aria-live="polite"></p><div class="table-wrap"><table><thead><tr><th scope="col"><button data-sort="name">Name</button></th>{headers}</tr></thead><tbody></tbody></table></div><noscript>Enable JavaScript to browse this offline inventory.</noscript><footer>inspectdir | Offline report | Logical file sizes; unavailable metadata is marked N/A.</footer></main><script id="inventory" type="application/json">{payload}</script><script>{HTML_SCRIPT}</script></body></html>"""
 
 
 def atomic_write(path: Path, content: str, overwrite: bool) -> None:
@@ -154,11 +168,7 @@ def atomic_write(path: Path, content: str, overwrite: bool) -> None:
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="",
-            dir=path.parent,
-            delete=False
+            mode="w", encoding="utf-8", newline="", dir=path.parent, delete=False
         ) as stream:
             temporary = Path(stream.name)
             stream.write(content)
@@ -174,19 +184,19 @@ def export_inventory(
     entries: list[Entry],
     columns: tuple[str, ...],
     args,
-    filtered: bool
+    filtered: bool,
 ) -> None:
     extension = path.suffix.lower()
     if extension == ".json":
-        content = json.dumps(
-            snapshot(inventory, entries, filtered),
-            ensure_ascii=True,
-            indent=2
-        ) + "\n"
+        content = (
+            json.dumps(snapshot(inventory, entries, filtered), ensure_ascii=True, indent=2) + "\n"
+        )
     elif extension == ".csv":
         buffer = io.StringIO(newline="")
         writer = csv.writer(buffer)
-        writer.writerow(["path", "kind", *("size_bytes" if column == "size" else column for column in columns)])
+        writer.writerow(
+            ["path", "kind", *("size_bytes" if column == "size" else column for column in columns)]
+        )
         for entry in flatten(entries):
             # Protect spreadsheet users against formula interpretation of paths
             # and other filesystem-controlled text fields.
@@ -198,14 +208,23 @@ def export_inventory(
                     values.append(str(size) if size is not None and complete else "")
                 else:
                     values.append(format_column(entry, column, args))
-            writer.writerow(["'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value for value in values])
+            writer.writerow(
+                [
+                    "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+                    for value in values
+                ]
+            )
         content = buffer.getvalue()
     elif extension == ".html":
         content = html_report(inventory, entries, columns, args)
     elif extension == ".md":
         text = "\n".join(basic_lines(inventory, entries, columns, args))
         # An indented code block cannot be closed by a malicious filename.
-        content = "# Directory inventory\n\n" + "\n".join("    " + line for line in text.splitlines()) + "\n"
+        content = (
+            "# Directory inventory\n\n"
+            + "\n".join("    " + line for line in text.splitlines())
+            + "\n"
+        )
     elif extension == ".txt":
         content = "\n".join(basic_lines(inventory, entries, columns, args)) + "\n"
     else:
@@ -213,12 +232,16 @@ def export_inventory(
     atomic_write(path, content, args.overwrite)
 
 
-def export_comparison(path: Path, changes: list[tuple[str, str]], counts: dict, old: dict, result: Inventory, args) -> None:
+def export_comparison(
+    path: Path, changes: list[tuple[str, str]], counts: dict, old: dict, result: Inventory, args
+) -> None:
     """Publish a comparison with explicit verification mode and status labels."""
     if path.suffix.lower() != ".html":
         raise ValueError("comparison export requires an .html destination")
     esc = html.escape
-    rows = "".join(f"<tr><td>{esc(status)}</td><td>{esc(name)}</td></tr>" for status, name in changes)
+    rows = "".join(
+        f"<tr><td>{esc(status)}</td><td>{esc(name)}</td></tr>" for status, name in changes
+    )
     totals = " | ".join(f"{count:,} {status}" for status, count in counts.items())
-    report = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="author" content="Prajwal Bhattaram"><title>inspectdir | Comparison</title><style>{HTML_STYLE}</style></head><body><main><header>inspectdir | Comparison</header><h1>Inventory comparison</h1><p>Before: {esc(str(old.get('root', 'unknown')))}</p><p>After: {esc(result.root)}</p><p>Mode: {esc(args.compare_mode)} | Hash: {esc(str(old.get('hash_algorithm') or 'none'))}</p><p>{esc(totals)}</p><table><thead><tr><th>Status</th><th>Path</th></tr></thead><tbody>{rows}</tbody></table></main></body></html>"""
+    report = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="author" content="Prajwal Bhattaram"><title>inspectdir | Comparison</title><style>{HTML_STYLE}</style></head><body><main><header>inspectdir | Comparison</header><h1>Inventory comparison</h1><p>Before: {esc(str(old.get("root", "unknown")))}</p><p>After: {esc(result.root)}</p><p>Mode: {esc(args.compare_mode)} | Hash: {esc(str(old.get("hash_algorithm") or "none"))}</p><p>{esc(totals)}</p><table><thead><tr><th>Status</th><th>Path</th></tr></thead><tbody>{rows}</tbody></table></main></body></html>"""
     atomic_write(path, report, args.overwrite)

@@ -3,7 +3,7 @@
 **A read-only command-line utility for directory inventories, file metadata,
 storage inspection and snapshot comparison.**
 
-Prajwal Bhattaram | Version 1.0.0rc4 | Python 3.10+
+Prajwal Bhattaram | Version 1.0.0rc5 | Python 3.10+
 
 inspectdir has a dependency-free portable edition and an enhanced installed
 edition. They use the same scanner, options, snapshot schema and export engine.

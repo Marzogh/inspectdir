@@ -89,8 +89,7 @@ script). PowerShell 7 users may dot-source the generated completion file:
 
 Native PowerShell help and completion are currently provided by the
 self-installer, not automatically registered for pipx's executable launcher.
-The latter still supports built-in help. None of these files have yet been
-verified on a physical Windows or macOS system.
+The latter still supports built-in help.
 
 ## Uninstall
 

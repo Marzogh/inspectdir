@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inspectdir"
-version = "1.0.0rc4"
+version = "1.0.0rc5"
 description = "Cross-platform, read-only filesystem inventory and comparison"
 readme = "README.md"
 requires-python = ">=3.10"

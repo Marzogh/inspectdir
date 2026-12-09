@@ -1,11 +1,14 @@
 """Optional per-user installation and native documentation integration."""
+
 from __future__ import annotations
 
 import os
 import shlex
-import stat
 import shutil
-import subprocess
+import stat
+
+# Subprocess execution is limited to pip in the owned virtual environment.
+import subprocess  # nosec B404
 import sys
 import venv
 from pathlib import Path
@@ -20,7 +23,9 @@ END = "# END INSPECTDIR MANAGED PATH"
 
 def install_paths() -> tuple[Path, Path]:
     if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "inspectdir"
+        base = (
+            Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "inspectdir"
+        )
         return base, base / "bin"
     return Path.home() / ".local/share/inspectdir", Path.home() / ".local/bin"
 
@@ -46,8 +51,14 @@ def reject_redirected_path(path: Path, anchor: Path) -> None:
 def validate_install_paths(base: Path, bin_dir: Path) -> None:
     """Check fixed installation paths before altering any user files."""
     anchor = base.parent if os.name == "nt" else Path.home()
-    for path in (base, bin_dir, base / "venv", base / "inspectdir.py",
-                 base / ".inspectdir-owned", base / ".inspectdir-path-added"):
+    for path in (
+        base,
+        bin_dir,
+        base / "venv",
+        base / "inspectdir.py",
+        base / ".inspectdir-owned",
+        base / ".inspectdir-path-added",
+    ):
         reject_redirected_path(path, anchor)
     for path in native_files():
         reject_redirected_path(path, anchor)
@@ -70,8 +81,8 @@ def is_managed(path: Path) -> bool:
     if path.is_symlink() or not path.is_file():
         return False
     return any(
-        line.strip() in ("# INSPECTDIR MANAGED", "rem INSPECTDIR MANAGED",
-                         '.\\" INSPECTDIR MANAGED')
+        line.strip()
+        in ("# INSPECTDIR MANAGED", "rem INSPECTDIR MANAGED", '.\\" INSPECTDIR MANAGED')
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
     )
 
@@ -102,13 +113,22 @@ def profile_paths() -> list[Path]:
 
 def notify_windows_environment() -> None:
     """Tell Explorer that the user environment changed; existing shells retain it."""
+    if sys.platform != "win32":
+        return
+
     import ctypes
     from ctypes import wintypes
 
     send = ctypes.WinDLL("user32", use_last_error=True).SendMessageTimeoutW
-    send.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t,
-                     wintypes.LPCWSTR, wintypes.UINT, wintypes.UINT,
-                     ctypes.POINTER(ctypes.c_size_t)]
+    send.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        ctypes.c_size_t,
+        wintypes.LPCWSTR,
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
     send.restype = ctypes.c_ssize_t
     result = ctypes.c_size_t()
     # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG.
@@ -117,11 +137,13 @@ def notify_windows_environment() -> None:
 
 
 def change_path(bin_dir: Path, remove: bool = False) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         import winreg
 
         ownership = bin_dir.parent / ".inspectdir-path-added"
-        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        with winreg.CreateKeyEx(
+            winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE
+        ) as key:
             try:
                 value, value_type = winreg.QueryValueEx(key, "Path")
             except FileNotFoundError:
@@ -162,9 +184,11 @@ def change_path(bin_dir: Path, remove: bool = False) -> None:
         elif BEGIN in content or END in content:
             raise ValueError(f"incomplete inspectdir PATH marker in {profile}")
         elif not remove:
-            content += ("" if not content or content.endswith("\n") else "\n")
-            content += (f'{BEGIN}\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; '
-                        f'*) export PATH="$HOME/.local/bin:$PATH" ;; esac\n{END}\n')
+            content += "" if not content or content.endswith("\n") else "\n"
+            content += (
+                f'{BEGIN}\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; '
+                f'*) export PATH="$HOME/.local/bin:$PATH" ;; esac\n{END}\n'
+            )
         else:
             continue
         profile.write_text(content, encoding="utf-8")
@@ -188,19 +212,45 @@ def native_files() -> dict[Path, str]:
         # A script wrapper provides comment-based Get-Help in PowerShell.
         text = manual(parser).replace("#>", "# >")
         wrapper = f'<#\n.SYNOPSIS\nInspect directory trees and metadata.\n.DESCRIPTION\n{text}\n#>\n# INSPECTDIR MANAGED\n& "$PSScriptRoot\\inspectdir.cmd" @args\nexit $LASTEXITCODE\n'
-        completion = "# INSPECTDIR MANAGED\nRegister-ArgumentCompleter -Native -CommandName inspectdir -ScriptBlock {\n    param($wordToComplete, $commandAst, $cursorPosition)\n    @(" + ", ".join("'" + option + "'" for option in options) + ") | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterName', $_) }\n}\n"
+        completion = (
+            "# INSPECTDIR MANAGED\nRegister-ArgumentCompleter -Native -CommandName inspectdir -ScriptBlock {\n    param($wordToComplete, $commandAst, $cursorPosition)\n    @("
+            + ", ".join("'" + option + "'" for option in options)
+            + ") | Where-Object { $_ -like \"$wordToComplete*\" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterName', $_) }\n}\n"
+        )
         return {bin_dir / "inspectdir.ps1": wrapper, base / "completion.ps1": completion}
     man_text = manual(parser).replace("\\", r"\e").replace("-", r"\-")
-    man_lines = [r"\&" + line if line.startswith((".", "'")) else line for line in man_text.splitlines()]
-    man = '.\\" INSPECTDIR MANAGED\n.TH INSPECTDIR 1\n.SH NAME\ninspectdir \\- inspect directory trees\n.SH SYNOPSIS\n.nf\n' + "\n".join(man_lines) + "\n.fi\n"
-    bash = '# INSPECTDIR MANAGED\n_inspectdir() { COMPREPLY=( $(compgen -W "' + " ".join(options) + '" -- "${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -o default -F _inspectdir inspectdir\n'
-    zsh = '#compdef inspectdir\n# INSPECTDIR MANAGED\n_arguments ' + " ".join(shlex.quote(flag) for flag in options) + " '*:directory:_files -/'\n"
-    fish = '# INSPECTDIR MANAGED\n' + "\n".join('complete -c inspectdir -l ' + flag[2:] for flag in options if flag.startswith("--")) + "\n"
+    man_lines = [
+        r"\&" + line if line.startswith((".", "'")) else line for line in man_text.splitlines()
+    ]
+    man = (
+        '.\\" INSPECTDIR MANAGED\n.TH INSPECTDIR 1\n.SH NAME\ninspectdir \\- inspect directory trees\n.SH SYNOPSIS\n.nf\n'
+        + "\n".join(man_lines)
+        + "\n.fi\n"
+    )
+    bash = (
+        '# INSPECTDIR MANAGED\n_inspectdir() { COMPREPLY=( $(compgen -W "'
+        + " ".join(options)
+        + '" -- "${COMP_WORDS[COMP_CWORD]}") ); }\ncomplete -o default -F _inspectdir inspectdir\n'
+    )
+    zsh = (
+        "#compdef inspectdir\n# INSPECTDIR MANAGED\n_arguments "
+        + " ".join(shlex.quote(flag) for flag in options)
+        + " '*:directory:_files -/'\n"
+    )
+    fish = (
+        "# INSPECTDIR MANAGED\n"
+        + "\n".join(
+            "complete -c inspectdir -l " + flag[2:] for flag in options if flag.startswith("--")
+        )
+        + "\n"
+    )
     home = Path.home()
-    return {home / ".local/share/man/man1/inspectdir.1": man,
-            home / ".local/share/bash-completion/completions/inspectdir": bash,
-            home / ".local/share/zsh/site-functions/_inspectdir": zsh,
-            home / ".config/fish/completions/inspectdir.fish": fish}
+    return {
+        home / ".local/share/man/man1/inspectdir.1": man,
+        home / ".local/share/bash-completion/completions/inspectdir": bash,
+        home / ".local/share/zsh/site-functions/_inspectdir": zsh,
+        home / ".config/fish/completions/inspectdir.fish": fish,
+    }
 
 
 def install_native_help() -> None:
@@ -213,15 +263,21 @@ def install_native_help() -> None:
         check_managed_destination(path)
     for path, content in files.items():
         managed_file(path, content)
-    print("Native help files installed. Shell completion discovery depends on your shell configuration.")
+    print(
+        "Native help files installed. Shell completion discovery depends on your shell configuration."
+    )
     if os.name != "nt":
-        print('If needed, add ~/.local/share/zsh/site-functions to fpath before compinit; see docs/INSTALL.md.')
+        print(
+            "If needed, add ~/.local/share/zsh/site-functions to fpath before compinit; see docs/INSTALL.md."
+        )
 
 
 def install_application() -> None:
     base, bin_dir = install_paths()
     if __package__ or getattr(sys, "frozen", False):
-        raise ValueError("Already running the packaged edition; use pipx install/upgrade and --native-help")
+        raise ValueError(
+            "Already running the packaged edition; use pipx install/upgrade and --native-help"
+        )
     validate_install_paths(base, bin_dir)
     source = Path(__file__).resolve()
     marker = base / ".inspectdir-owned"
@@ -240,8 +296,13 @@ def install_application() -> None:
     interpreter = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     try:
         venv.EnvBuilder(with_pip=True).create(environment)
-        subprocess.run([str(interpreter), "-I", "-m", "pip", "install", *DEPENDENCIES], check=True)
-        subprocess.run([str(interpreter), "-I", "-m", "pip", "check"], check=True)
+        # Invoke the just-created interpreter with fixed pip arguments and no shell.
+        subprocess.run(  # nosec B603
+            [str(interpreter), "-I", "-m", "pip", "install", *DEPENDENCIES], check=True
+        )
+        subprocess.run(  # nosec B603
+            [str(interpreter), "-I", "-m", "pip", "check"], check=True
+        )
     except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
         # No launcher or PATH changes have occurred at this stage. Remove only
         # a newly created installation, never an existing working environment.
@@ -259,13 +320,13 @@ def install_application() -> None:
         script_path = str(destination).replace("%", "%%")
         managed_file(
             launcher,
-            f'@echo off\nrem INSPECTDIR MANAGED\nsetlocal DisableDelayedExpansion\nset "INSPECTDIR_INSTALLED=1"\n"{python_path}" -I "{script_path}" %*\nexit /b %errorlevel%\n'
+            f'@echo off\nrem INSPECTDIR MANAGED\nsetlocal DisableDelayedExpansion\nset "INSPECTDIR_INSTALLED=1"\n"{python_path}" -I "{script_path}" %*\nexit /b %errorlevel%\n',
         )
     else:
         launcher = bin_dir / "inspectdir"
         managed_file(
             launcher,
-            f'#!/bin/sh\n# INSPECTDIR MANAGED\nINSPECTDIR_INSTALLED=1 exec {shlex.quote(str(interpreter))} -I {shlex.quote(str(destination))} "$@"\n'
+            f'#!/bin/sh\n# INSPECTDIR MANAGED\nINSPECTDIR_INSTALLED=1 exec {shlex.quote(str(interpreter))} -I {shlex.quote(str(destination))} "$@"\n',
         )
         launcher.chmod(0o755)
     change_path(bin_dir)
@@ -276,26 +337,37 @@ def install_application() -> None:
 def owned_installation(base: Path) -> bool:
     """Require the exact ownership marker before recursive removal."""
     marker = base / ".inspectdir-owned"
-    return (not base.is_symlink() and not marker.is_symlink() and marker.is_file()
-            and marker.read_text(encoding="utf-8") == "inspectdir self-installation\n")
+    return (
+        not base.is_symlink()
+        and not marker.is_symlink()
+        and marker.is_file()
+        and marker.read_text(encoding="utf-8") == "inspectdir self-installation\n"
+    )
 
 
 def uninstall_application() -> None:
     base, bin_dir = install_paths()
-    if installation_owner() not in ("self-installed", "portable"):
-        raise ValueError(manager_instructions(installation_owner(), "uninstall"))
+    owner = installation_owner()
+    if owner not in ("self-installed", "portable"):
+        raise ValueError(manager_instructions(owner, "uninstall"))
     validate_install_paths(base, bin_dir)
     if not owned_installation(base):
-        raise ValueError("No self-managed installation found; use pipx uninstall for a packaged installation")
+        raise ValueError(
+            "No self-managed installation found; use pipx uninstall for a packaged installation"
+        )
     for path in [bin_dir / "inspectdir", bin_dir / "inspectdir.cmd", *native_files()]:
         remove_managed(path)
     # ~/.local/bin is shared by other applications: leave its PATH entry alone.
     if os.name == "nt":
         change_path(bin_dir, remove=True)
     # Windows cannot delete a running interpreter. Offer a safe external command.
-    if os.name == "nt" and Path(sys.executable).is_relative_to(base):
-        print(f"Launchers removed. The running interpreter cannot remove its own environment: {base}")
-        print("To finish safely, run the original portable inspectdir.py with --uninstall using your normal Python.")
+    if os.name == "nt" and Path(sys.executable).parent.resolve().is_relative_to(base.resolve()):
+        print(
+            f"Launchers removed. The running interpreter cannot remove its own environment: {base}"
+        )
+        print(
+            "To finish safely, run the original portable inspectdir.py with --uninstall using your normal Python."
+        )
     else:
         shutil.rmtree(base)
         print("inspectdir self-installation removed. Shared Unix PATH configuration retained.")
@@ -303,7 +375,10 @@ def uninstall_application() -> None:
 
 def doctor(enhanced: bool) -> None:
     import importlib.util
-    print(f"inspectdir {VERSION}\nPython: {sys.version.split()[0]}\nPlatform: {sys.platform}\nEdition: {'installed' if enhanced else 'portable'}")
+
+    print(
+        f"inspectdir {VERSION}\nPython: {sys.version.split()[0]}\nPlatform: {sys.platform}\nEdition: {'installed' if enhanced else 'portable'}"
+    )
     print(f"Installation owner: {installation_owner()}")
     print(f"Command on PATH: {shutil.which('inspectdir') or 'not found'}")
     for module in ("rich", "pathspec", "platformdirs", "pyperclip"):
@@ -315,9 +390,12 @@ def doctor(enhanced: bool) -> None:
 def installation_owner() -> str:
     """Identify installation provenance conservatively; never infer ownership from PATH alone."""
     base, _ = install_paths()
-    executable = Path(sys.executable).absolute()
-    if os.environ.get("INSPECTDIR_INSTALLED") == "1" and executable.is_relative_to(base):
-        return "self-installed"
+    if os.environ.get("INSPECTDIR_INSTALLED") == "1":
+        expected = base / "venv" / ("Scripts" if os.name == "nt" else "bin")
+        # Resolve directory aliases such as /var on macOS without following
+        # the virtual environment's Python symlink into the system installation.
+        if Path(sys.executable).parent.resolve() == expected.resolve():
+            return "self-installed"
     if getattr(sys, "frozen", False):
         return "native-executable (manager unknown)"
     if not __package__:
@@ -331,8 +409,9 @@ def installation_owner() -> str:
     # owns this application. Look for the formula's own installation prefix.
     for candidate in (prefix, prefix.resolve()):
         parts = candidate.parts
-        if any(parts[index:index + 2] == ("Cellar", "inspectdir")
-               for index in range(len(parts) - 1)):
+        if any(
+            parts[index : index + 2] == ("Cellar", "inspectdir") for index in range(len(parts) - 1)
+        ):
             return "homebrew"
     return "python-package (manager unknown)"
 
@@ -344,7 +423,14 @@ def manager_instructions(owner: str, operation: str) -> str:
         "pipx": "pipx upgrade inspectdir" if update else "pipx uninstall inspectdir",
         "uv": "uv tool upgrade inspectdir" if update else "uv tool uninstall inspectdir",
         "homebrew": "brew upgrade inspectdir" if update else "brew uninstall inspectdir",
-        "self-installed": "Run --install with a newer verified portable release." if update else "Run inspectdir --uninstall.",
-        "portable": "Replace the script with a newer verified portable release." if update else "Remove the portable script manually.",
+        "self-installed": "Run --install with a newer verified portable release."
+        if update
+        else "Run inspectdir --uninstall.",
+        "portable": "Replace the script with a newer verified portable release."
+        if update
+        else "Remove the portable script manually.",
     }
-    return commands.get(owner, "Use the package manager that installed inspectdir. Ownership could not be determined safely.")
+    return commands.get(
+        owner,
+        "Use the package manager that installed inspectdir. Ownership could not be determined safely.",
+    )

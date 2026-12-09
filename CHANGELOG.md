@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc5 (unpublished)
+
+- Apply the project formatting and lint rules to source, tests and build scripts.
+- Check both Unix and Windows type definitions. Use the system Spotlight utility
+  on macOS and pass clipboard content through standard input.
+- Recognise self-installed environments on macOS when the launcher and home
+  directory use different spellings of the same filesystem path.
+- Stream release-check output and scan the generated portable script alongside
+  the package. Exercise repeat installation, shell lookup and launcher isolation.
+
 ## 1.0.0rc4 (unpublished)
 
 - Reject redirected installation paths and malformed shell PATH markers.

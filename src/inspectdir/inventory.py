@@ -1,4 +1,5 @@
 """Selection, sorting, summaries and versioned snapshot comparison."""
+
 from __future__ import annotations
 
 import fnmatch
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
-from .models import Entry, Inventory, ScanOptions, SCHEMA_VERSION, VERSION
+from .models import SCHEMA_VERSION, VERSION, Entry, Inventory, ScanOptions
 
 
 def flatten(entries: list[Entry]) -> Iterator[Entry]:
@@ -50,10 +51,14 @@ def select_entries(entries: list[Entry], args) -> list[Entry]:
     """Retain matching entries and their ancestors; do not mutate inventory."""
     selected: dict[str, Entry] = {}
     minimum = parse_size(args.min_size) if args.min_size else None
-    dates = [date for date in (
-        parse_since(args.modified_since) if args.modified_since else None,
-        parse_within(args.modified_within) if args.modified_within else None,
-    ) if date is not None]
+    dates = [
+        date
+        for date in (
+            parse_since(args.modified_since) if args.modified_since else None,
+            parse_within(args.modified_within) if args.modified_within else None,
+        )
+        if date is not None
+    ]
     for entry in reversed(list(flatten(entries))):
         children = [selected[child.path] for child in entry.children if child.path in selected]
         matches = not args.dirs_only or entry.kind == "directory"
@@ -61,9 +66,14 @@ def select_entries(entries: list[Entry], args) -> list[Entry]:
             # A truncated or unreadable directory cannot be declared empty.
             matches &= entry.kind == "directory" and entry.physically_empty and not entry.error
         if args.match:
-            matches &= any(fnmatch.fnmatchcase(entry.name, pattern) or fnmatch.fnmatchcase(entry.path, pattern) for pattern in args.match)
+            matches &= any(
+                fnmatch.fnmatchcase(entry.name, pattern) or fnmatch.fnmatchcase(entry.path, pattern)
+                for pattern in args.match
+            )
         if args.extensions:
-            matches &= entry.kind == "file" and Path(entry.name).suffix.lower() in {ext.lower() if ext.startswith(".") else "." + ext.lower() for ext in args.extensions}
+            matches &= entry.kind == "file" and Path(entry.name).suffix.lower() in {
+                ext.lower() if ext.startswith(".") else "." + ext.lower() for ext in args.extensions
+            }
         if minimum is not None:
             size = effective_size(entry)
             matches &= size is not None and size >= minimum
@@ -71,10 +81,13 @@ def select_entries(entries: list[Entry], args) -> list[Entry]:
             matches &= entry.modified is not None and entry.modified >= max(dates)
         if matches or children:
             selected[entry.path] = replace(
-                entry,
-                children=sort_entries(children, args.sort, args.descending)
+                entry, children=sort_entries(children, args.sort, args.descending)
             )
-    return sort_entries([selected[entry.path] for entry in entries if entry.path in selected], args.sort, args.descending)
+    return sort_entries(
+        [selected[entry.path] for entry in entries if entry.path in selected],
+        args.sort,
+        args.descending,
+    )
 
 
 def sort_entries(entries: list[Entry], field: str, descending: bool) -> list[Entry]:
@@ -84,7 +97,10 @@ def sort_entries(entries: list[Entry], field: str, descending: bool) -> list[Ent
         return effective_size(entry) if field == "size" else getattr(entry, field)
 
     result = []
-    for group in ([entry for entry in entries if entry.kind == "directory"], [entry for entry in entries if entry.kind != "directory"]):
+    for group in (
+        [entry for entry in entries if entry.kind == "directory"],
+        [entry for entry in entries if entry.kind != "directory"],
+    ):
         group.sort(key=lambda entry: (entry.name.casefold(), entry.name))
         known = [entry for entry in group if key(entry) is not None]
         unknown = [entry for entry in group if key(entry) is None]
@@ -112,28 +128,43 @@ def summary(entries: list[Entry]) -> dict:
 
 def snapshot(inventory: Inventory, entries: list[Entry], filtered: bool = False) -> dict:
     return {
-        "schema": SCHEMA_VERSION, "version": VERSION, "root": inventory.root,
+        "schema": SCHEMA_VERSION,
+        "version": VERSION,
+        "root": inventory.root,
         "captured_at": inventory.captured_at,
         "host_platform": inventory.host_platform,
         "excluded_paths": inventory.excluded_paths,
         "exclusions_recorded": inventory.exclusions_recorded,
         "boundary_paths": inventory.boundary_paths,
-        "complete_within_scope": not (inventory.warnings or inventory.source_incomplete
-                                      or filtered or inventory.source_filtered),
+        "complete_within_scope": not (
+            inventory.warnings
+            or inventory.source_incomplete
+            or filtered
+            or inventory.source_filtered
+        ),
         "root_allocated": inventory.root_allocated,
         "root_allocated_complete": inventory.root_allocated_complete,
         "root_unique": inventory.root_unique,
-        "scope": inventory.options.scope(), "hash_algorithm": inventory.options.hash_algorithm,
-        "ignore_engine": inventory.ignore_engine, "filtered": filtered or inventory.source_filtered,
-        "warnings": inventory.warnings, "excluded": inventory.excluded,
-        "root_size": inventory.root_size, "root_size_complete": inventory.root_size_complete,
-        "summary": summary(entries), "entries": [entry.record() for entry in flatten(entries)],
+        "scope": inventory.options.scope(),
+        "hash_algorithm": inventory.options.hash_algorithm,
+        "ignore_engine": inventory.ignore_engine,
+        "filtered": filtered or inventory.source_filtered,
+        "warnings": inventory.warnings,
+        "excluded": inventory.excluded,
+        "root_size": inventory.root_size,
+        "root_size_complete": inventory.root_size_complete,
+        "summary": summary(entries),
+        "entries": [entry.record() for entry in flatten(entries)],
     }
 
 
 def load_snapshot(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or type(data.get("schema")) is not int or data.get("schema") != SCHEMA_VERSION:
+    if (
+        not isinstance(data, dict)
+        or type(data.get("schema")) is not int
+        or data.get("schema") != SCHEMA_VERSION
+    ):
         raise ValueError("unsupported snapshot schema")
     if not isinstance(data.get("entries"), list) or not isinstance(data.get("scope"), dict):
         raise ValueError("invalid snapshot structure")
@@ -147,9 +178,12 @@ def validate_snapshot(data: dict) -> None:
     Fields introduced after the original schema-1 candidate remain optional.
     Validation never opens any path recorded in an inventory.
     """
-    if (type(data.get("schema")) is not int or data["schema"] != SCHEMA_VERSION
-            or not isinstance(data.get("entries"), list)
-            or not isinstance(data.get("scope"), dict)):
+    if (
+        type(data.get("schema")) is not int
+        or data["schema"] != SCHEMA_VERSION
+        or not isinstance(data.get("entries"), list)
+        or not isinstance(data.get("scope"), dict)
+    ):
         raise ValueError("invalid or unsupported snapshot structure")
     for key in ("root", "captured_at", "host_platform", "ignore_engine", "version"):
         if key in data and not isinstance(data[key], str):
@@ -161,14 +195,23 @@ def validate_snapshot(data: dict) -> None:
     for key in ("hidden", "one_filesystem"):
         if key in scope and type(scope[key]) is not bool:
             raise ValueError(f"invalid snapshot scope field: {key}")
-    for record, names in ((scope, ("exclude", "ignore_lines")),
-                          (data, ("warnings", "excluded_paths", "boundary_paths"))):
+    for record, names in (
+        (scope, ("exclude", "ignore_lines")),
+        (data, ("warnings", "excluded_paths", "boundary_paths")),
+    ):
         for name in names:
-            if name in record and (not isinstance(record[name], list)
-                                   or not all(isinstance(v, str) for v in record[name])):
+            if name in record and (
+                not isinstance(record[name], list)
+                or not all(isinstance(v, str) for v in record[name])
+            ):
                 raise ValueError(f"invalid snapshot list: {name}")
-    for key in ("filtered", "complete_within_scope", "root_size_complete",
-                "root_allocated_complete", "exclusions_recorded"):
+    for key in (
+        "filtered",
+        "complete_within_scope",
+        "root_size_complete",
+        "root_allocated_complete",
+        "exclusions_recorded",
+    ):
         if key in data and type(data[key]) is not bool:
             raise ValueError(f"invalid snapshot flag: {key}")
     for key in ("root_size", "root_allocated", "root_unique", "excluded"):
@@ -177,11 +220,17 @@ def validate_snapshot(data: dict) -> None:
             raise ValueError(f"invalid snapshot size or count: {key}")
     algorithm = data.get("hash_algorithm")
     digest_lengths = {"sha256": 64, "sha512": 128, "blake2b": 128}
-    if algorithm is not None and (not isinstance(algorithm, str) or algorithm not in digest_lengths):
+    if algorithm is not None and (
+        not isinstance(algorithm, str) or algorithm not in digest_lengths
+    ):
         raise ValueError("unsupported snapshot hash algorithm")
     seen: dict[str, str] = {}
     for entry in data["entries"]:
-        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or entry.get("kind") not in ("file", "directory", "link", "special"):
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("path"), str)
+            or entry.get("kind") not in ("file", "directory", "link", "special")
+        ):
             raise ValueError("invalid snapshot entry")
         if "\x00" in entry["path"] or any(
             part in ("", ".", "..") for part in entry["path"].split("/")
@@ -192,8 +241,14 @@ def validate_snapshot(data: dict) -> None:
         seen[entry["path"]] = entry["kind"]
         if depth is not None and entry["path"].count("/") + 1 > depth:
             raise ValueError("snapshot entry exceeds capture depth")
-        for key in ("size", "allocated", "hardlink_count", "folder_size",
-                    "folder_allocated", "folder_unique"):
+        for key in (
+            "size",
+            "allocated",
+            "hardlink_count",
+            "folder_size",
+            "folder_allocated",
+            "folder_unique",
+        ):
             value = entry.get(key)
             if value is not None and (type(value) is not int or value < 0):
                 raise ValueError(f"invalid entry size or count: {key}")
@@ -203,16 +258,24 @@ def validate_snapshot(data: dict) -> None:
                 raise ValueError(f"invalid entry timestamp: {key}")
         if entry.get("modified_ns") is not None and type(entry["modified_ns"]) is not int:
             raise ValueError("invalid entry timestamp: modified_ns")
-        for key in ("hidden", "limited", "physically_empty", "folder_size_complete",
-                    "folder_allocated_complete"):
+        for key in (
+            "hidden",
+            "limited",
+            "physically_empty",
+            "folder_size_complete",
+            "folder_allocated_complete",
+        ):
             if key in entry and type(entry[key]) is not bool:
                 raise ValueError(f"invalid entry flag: {key}")
         for key in ("permissions", "owner", "target", "storage_key", "error", "digest"):
             if entry.get(key) is not None and not isinstance(entry[key], str):
                 raise ValueError(f"invalid entry text: {key}")
         digest = entry.get("digest")
-        if digest is not None and (algorithm is None or len(digest) != digest_lengths[algorithm]
-                                   or re.fullmatch(r"[0-9a-f]+", digest) is None):
+        if digest is not None and (
+            algorithm is None
+            or len(digest) != digest_lengths[algorithm]
+            or re.fullmatch(r"[0-9a-f]+", digest) is None
+        ):
             raise ValueError("invalid entry checksum")
     for path in seen:
         parent, separator, _ = path.rpartition("/")
@@ -225,7 +288,8 @@ def restore_inventory(data: dict) -> Inventory:
     validate_snapshot(data)
     scope = data["scope"]
     options = ScanOptions(
-        depth=scope.get("depth"), hidden=scope.get("hidden", False),
+        depth=scope.get("depth"),
+        hidden=scope.get("hidden", False),
         exclude=tuple(scope.get("exclude", [])),
         ignore_lines=tuple(scope.get("ignore_lines", [])),
         hash_algorithm=data.get("hash_algorithm"),
@@ -233,10 +297,20 @@ def restore_inventory(data: dict) -> Inventory:
         folder_sizes=data.get("root_size") is not None,
     )
     inventory = Inventory(str(data.get("root", "(unknown root)")), options)
-    for key in ("warnings", "excluded", "ignore_engine", "root_size",
-                "root_size_complete", "root_allocated", "root_allocated_complete",
-                "root_unique", "captured_at", "host_platform", "excluded_paths",
-                "boundary_paths"):
+    for key in (
+        "warnings",
+        "excluded",
+        "ignore_engine",
+        "root_size",
+        "root_size_complete",
+        "root_allocated",
+        "root_allocated_complete",
+        "root_unique",
+        "captured_at",
+        "host_platform",
+        "excluded_paths",
+        "boundary_paths",
+    ):
         if key in data:
             setattr(inventory, key, data[key])
     inventory.exclusions_recorded = data.get("exclusions_recorded", False)
@@ -247,8 +321,13 @@ def restore_inventory(data: dict) -> Inventory:
         path = record["path"]
         if any(part in ("", ".", "..") for part in path.split("/")):
             raise ValueError("invalid relative snapshot path")
-        node = Entry(**{key: value for key, value in record.items()
-                        if key in Entry.__dataclass_fields__ and key != "children"})
+        node = Entry(
+            **{
+                key: value
+                for key, value in record.items()
+                if key in Entry.__dataclass_fields__ and key != "children"
+            }
+        )
         nodes[path] = node
     for path, node in nodes.items():
         parent, separator, _ = path.rpartition("/")
@@ -270,8 +349,10 @@ def limit_entries(entries: list[Entry], depth: int | None) -> list[Entry]:
         level = entry.path.count("/") + 1
         if level <= depth:
             selected[entry.path] = replace(
-                entry, children=[selected[c.path] for c in entry.children if c.path in selected],
-                limited=entry.limited or (entry.kind == "directory" and level == depth and bool(entry.children)),
+                entry,
+                children=[selected[c.path] for c in entry.children if c.path in selected],
+                limited=entry.limited
+                or (entry.kind == "directory" and level == depth and bool(entry.children)),
             )
     return [selected[e.path] for e in entries if e.path in selected]
 
@@ -280,15 +361,24 @@ def compare(old: dict, new: dict, mode: str = "default") -> list[tuple[str, str]
     """Compare equal scan scopes. Refuse incomplete inventories."""
     for data in (old, new):
         validate_snapshot(data)
-        if data.get("filtered") or data.get("warnings") or data.get("complete_within_scope") is False:
+        if (
+            data.get("filtered")
+            or data.get("warnings")
+            or data.get("complete_within_scope") is False
+        ):
             raise ValueError("comparison requires unfiltered snapshots without scan warnings")
         if data.get("hash_algorithm") and any(
             e["kind"] == "file" and not e.get("digest") for e in data["entries"]
         ):
             raise ValueError("comparison requires all captured file checksums")
-        if any(e["kind"] == "file" and (e.get("size") is None or
-               (not data.get("hash_algorithm") and e.get("modified_ns") is None))
-               for e in data["entries"]):
+        if any(
+            e["kind"] == "file"
+            and (
+                e.get("size") is None
+                or (not data.get("hash_algorithm") and e.get("modified_ns") is None)
+            )
+            for e in data["entries"]
+        ):
             raise ValueError("comparison requires file size and checksum or modification metadata")
         if any(e.get("error") for e in data["entries"]):
             raise ValueError("comparison requires entries without scan errors")
@@ -296,10 +386,14 @@ def compare(old: dict, new: dict, mode: str = "default") -> list[tuple[str, str]
     def normal_scope(data: dict) -> dict:
         return {"one_filesystem": False, **data["scope"]}
 
-    if normal_scope(old) != normal_scope(new) or old.get("ignore_engine") != new.get("ignore_engine"):
+    if normal_scope(old) != normal_scope(new) or old.get("ignore_engine") != new.get(
+        "ignore_engine"
+    ):
         raise ValueError("snapshot traversal scopes differ")
     if old.get("boundary_paths", []) != new.get("boundary_paths", []):
-        raise ValueError("filesystem boundary exclusions differ; comparison could misreport missing paths")
+        raise ValueError(
+            "filesystem boundary exclusions differ; comparison could misreport missing paths"
+        )
     if old.get("hash_algorithm") != new.get("hash_algorithm"):
         raise ValueError("snapshot checksum algorithms differ")
     if mode in ("content", "all") and not old.get("hash_algorithm"):
@@ -317,13 +411,24 @@ def compare(old: dict, new: dict, mode: str = "default") -> list[tuple[str, str]
             if a["kind"] != b["kind"]:
                 status = "modified"
             elif a["kind"] == "file":
-                fields = ("size", "digest") if old.get("hash_algorithm") else ("size", "modified_ns")
+                fields = (
+                    ("size", "digest") if old.get("hash_algorithm") else ("size", "modified_ns")
+                )
                 if old.get("hash_algorithm") and (not a.get("digest") or not b.get("digest")):
                     raise ValueError(f"missing checksum for {path}")
                 different = any(a.get(field) != b.get(field) for field in fields)
                 if mode in ("content", "all"):
-                    metadata = any(a.get(field) != b.get(field) for field in ("modified_ns", "permissions", "created"))
-                    status = "content-changed" if different else "metadata-changed" if mode == "all" and metadata else "verified"
+                    metadata = any(
+                        a.get(field) != b.get(field)
+                        for field in ("modified_ns", "permissions", "created")
+                    )
+                    status = (
+                        "content-changed"
+                        if different
+                        else "metadata-changed"
+                        if mode == "all" and metadata
+                        else "verified"
+                    )
                 else:
                     status = "modified" if different else "unchanged"
             else:
@@ -334,14 +439,17 @@ def compare(old: dict, new: dict, mode: str = "default") -> list[tuple[str, str]
     return changes
 
 
-def rename_candidates(old: dict, new: dict, changes: list[tuple[str, str]]) -> list[tuple[list[str], list[str]]]:
+def rename_candidates(
+    old: dict, new: dict, changes: list[tuple[str, str]]
+) -> list[tuple[list[str], list[str]]]:
     """Group removed and added files with equal checksums; never assert a move."""
     if not old.get("hash_algorithm") or old.get("hash_algorithm") != new.get("hash_algorithm"):
         raise ValueError("rename candidates require matching checksum algorithms")
     removed = {path for status, path in changes if status == "removed"}
     added = {path for status, path in changes if status == "added"}
-    def groups(data: dict, paths: set[str]) -> dict:
-        result = {}
+
+    def groups(data: dict, paths: set[str]) -> dict[tuple[int | None, str], list[str]]:
+        result: dict[tuple[int | None, str], list[str]] = {}
         for entry in data["entries"]:
             if entry["path"] in paths and entry["kind"] == "file":
                 if not entry.get("digest"):
@@ -349,8 +457,11 @@ def rename_candidates(old: dict, new: dict, changes: list[tuple[str, str]]) -> l
                 key = (entry.get("size"), entry["digest"])
                 result.setdefault(key, []).append(entry["path"])
         return result
+
     before, after = groups(old, removed), groups(new, added)
-    return [(sorted(before[key]), sorted(after[key])) for key in sorted(before.keys() & after.keys())]
+    return [
+        (sorted(before[key]), sorted(after[key])) for key in sorted(before.keys() & after.keys())
+    ]
 
 
 def redact_inventory(inventory: Inventory, entries: list[Entry]) -> tuple[Inventory, list[Entry]]:
@@ -361,12 +472,23 @@ def redact_inventory(inventory: Inventory, entries: list[Entry]) -> tuple[Invent
     """
     copies: dict[str, Entry] = {}
     for entry in reversed(list(flatten(entries))):
-        copies[entry.path] = replace(entry, owner=None, target=None, storage_key=None,
-                                     error="Unavailable" if entry.error else None,
-                                     children=[copies[child.path] for child in entry.children])
+        copies[entry.path] = replace(
+            entry,
+            owner=None,
+            target=None,
+            storage_key=None,
+            error="Unavailable" if entry.error else None,
+            children=[copies[child.path] for child in entry.children],
+        )
     options = replace(inventory.options, exclude=(), ignore_lines=())
-    result = replace(inventory, root="[root withheld]", options=options,
-                     warnings=["Scan warning (details withheld)"] * len(inventory.warnings),
-                     excluded_paths=[], boundary_paths=[], exclusions_recorded=False,
-                     source_filtered=True)
+    result = replace(
+        inventory,
+        root="[root withheld]",
+        options=options,
+        warnings=["Scan warning (details withheld)"] * len(inventory.warnings),
+        excluded_paths=[],
+        boundary_paths=[],
+        exclusions_recorded=False,
+        source_filtered=True,
+    )
     return result, [copies[entry.path] for entry in entries]

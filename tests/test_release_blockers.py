@@ -1,4 +1,5 @@
 """Release-candidate regression checks for platform and installer behaviour."""
+
 import os
 import sys
 from pathlib import Path
@@ -41,7 +42,9 @@ def test_windows_allocation_dispatch(tmp_path, monkeypatch):
 def test_windows_allocation_and_hash(tmp_path):
     path = tmp_path / "file with spaces.bin"
     path.write_bytes(b"abc" * 4096)
-    result = scanner.scan(tmp_path, ScanOptions(depth=1, folder_sizes=True, hash_algorithm="sha256"))
+    result = scanner.scan(
+        tmp_path, ScanOptions(depth=1, folder_sizes=True, hash_algorithm="sha256")
+    )
     assert not result.warnings
     entry = result.entries[0]
     assert entry.allocated is not None and entry.allocated >= 0
@@ -91,7 +94,23 @@ def test_unix_path_registration_idempotent(tmp_path, monkeypatch):
 def test_unknown_install_owner_does_not_offer_destructive_command(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "prefix", str(tmp_path / "Cellar/python@3.13/3.13.5"))
     assert installation.installation_owner() != "homebrew"
-    assert "could not be determined safely" in installation.manager_instructions("unknown", "uninstall")
+    assert "could not be determined safely" in installation.manager_instructions(
+        "unknown", "uninstall"
+    )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Unix virtual environment symlinks")
+def test_self_install_owner_accepts_home_alias(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    venv_bin = home / ".local/share/inspectdir/venv/bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "python").symlink_to(sys.executable)
+    alias = tmp_path / "home-alias"
+    alias.symlink_to(home, target_is_directory=True)
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: alias))
+    monkeypatch.setattr(sys, "executable", str(venv_bin / "python"))
+    monkeypatch.setenv("INSPECTDIR_INSTALLED", "1")
+    assert installation.installation_owner() == "self-installed"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Unix installer paths")
@@ -133,11 +152,18 @@ def test_incomplete_snapshot_stays_incomplete_after_reopening(tmp_path):
         compare(reopened, reopened)
 
 
-@pytest.mark.parametrize("field,value", [
-    ("kind", []), ("path", "a/../b"), ("path", "a\x00b"),
-    ("size", -1), ("modified", float("nan")), ("hidden", "false"),
-    ("digest", "invalid"),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("kind", []),
+        ("path", "a/../b"),
+        ("path", "a\x00b"),
+        ("size", -1),
+        ("modified", float("nan")),
+        ("hidden", "false"),
+        ("digest", "invalid"),
+    ],
+)
 def test_malformed_snapshot_records_are_rejected(tmp_path, field, value):
     from inspectdir.inventory import restore_inventory, snapshot
 
