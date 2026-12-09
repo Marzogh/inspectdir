@@ -38,8 +38,14 @@ jobs:
         run: |
           printf 'PIPX_HOME=%s/pipx-home\nPIPX_BIN_DIR=%s/pipx-bin\nPIPX_MAN_DIR=%s/pipx-man\n' \
             "$RUNNER_TEMP" "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: python -m pip install pipx
-      - name: Install with the Actions Python
+      - run: python -m pip install 'pipx>=1.19.4'
+      - name: Install with standalone Python on Unix
+        if: runner.os != 'Windows'
+        # pipx checks the interpreter's parent paths. The Unix runner toolcache
+        # uses system directories that fail that check.
+        run: python -m pipx install --python 3.13 --fetch-python=always .
+      - name: Install with the Actions Python on Windows
+        if: runner.os == 'Windows'
         shell: bash
         run: python -m pipx install --python "$(python -c 'import sys; print(sys.executable)')" .
       - run: python -m pipx runpip inspectdir check
